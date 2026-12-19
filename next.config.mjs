@@ -40,6 +40,9 @@ const cspDirectives = [
 const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: {
+    agentUpgrade: "security",
+  },
   outputFileTracingRoot: path.join(__dirname),
   transpilePackages: ["@futurehax/nextjs-common", "@futurehax/nextjs-common-ui"],
   // Local commons webpack symlink fix; Next 16 defaults to Turbopack.
