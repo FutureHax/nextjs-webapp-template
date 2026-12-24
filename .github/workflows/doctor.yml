@@ -42,7 +42,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_READ_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Install commons-doctor
-        run: npm i -g "@futurehax/commons-doctor@^0.3.0"
+        run: npm i -g "@futurehax/commons-doctor@^0.5.0"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_READ_TOKEN || secrets.GITHUB_TOKEN }}
 
