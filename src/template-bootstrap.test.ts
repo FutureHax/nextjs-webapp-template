@@ -139,7 +139,7 @@ describe.skipIf(!inventory.isTemplate)("npm run bootstrap", () => {
     expect(site).toContain(`DOMAIN = "${NEW.domain}"`);
     expect(read(dir, ".github/CODEOWNERS")).toContain(`* @${NEW.org}`);
     expect(read(dir, "LICENSE")).toContain(`Copyright (c) 2024 ${NEW.org}`);
-    expect(read(dir, ".devcontainer/devcontainer.json")).toContain(`"name": "${NEW.title} Dev Container"`);
+    expect(read(dir, "public/manifest.json")).toContain(NEW.title);
 
     expect(JSON.parse(read(dir, INVENTORY))).toEqual({
       ...inventory,

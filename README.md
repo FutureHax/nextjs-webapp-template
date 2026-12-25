@@ -32,7 +32,7 @@ Bump commons versions manually (`npm i @futurehax/nextjs-common@latest @futureha
 - **React 19** with latest features
 - **Zod** for validation
 - **Semantic Release** for GitHub versioning (no npm publish)
-- **Devcontainer**, **ESLint + Prettier**, **Husky + commitlint**, and **Vitest**
+- **ESLint + Prettier**, **Husky + commitlint**, and **Vitest**
 
 ## Quick Start
 
@@ -74,7 +74,6 @@ npm run dev
 ## Project Structure
 
 ```
-├── .devcontainer/           # Dev container configuration
 ├── .github/
 │   └── workflows/
 │       └── ci.yml           # CI pipeline
