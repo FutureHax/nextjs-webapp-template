@@ -1,0 +1,17 @@
+{
+  "nextExcludeChecks": ["helm.chart", "infra.cdn-vars", "infra.gcp-auth", "infra.dockerignore"],
+  "excludeReasons": {
+    "helm.chart": {
+      "reason": "The base template ships no deploy target. Remove this exclude when the app adds a Helm chart."
+    },
+    "infra.cdn-vars": {
+      "reason": "The base template has no deploy workflow. Remove this exclude when the app adds one."
+    },
+    "infra.gcp-auth": {
+      "reason": "The base template has no deploy workflow. Remove this exclude when the app adds one."
+    },
+    "infra.dockerignore": {
+      "reason": "The base template has no Dockerfile. Remove this exclude when the app adds one."
+    }
+  }
+}

@@ -37,17 +37,17 @@ jobs:
           scope: "@futurehax"
 
       - name: Install next-doctor
-        run: npm i -g "@futurehax/next-doctor@^0.1.0"
+        run: npm i -g "@futurehax/next-doctor@latest"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_READ_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Install commons-doctor
-        run: npm i -g "@futurehax/commons-doctor@^0.5.0"
+        run: npm i -g "@futurehax/commons-doctor@latest"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_READ_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: next-doctor
-        run: next-doctor audit . --output - --format md
+        run: next-doctor audit . --strict --output - --format md
 
       - name: commons-doctor
         run: commons-doctor audit --strict
