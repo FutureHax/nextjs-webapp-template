@@ -39,6 +39,10 @@ RESERVED = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
 GUARDED = {"git", "rm", "eval", "source", "."}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
+# Stands in a stage for a substitution that ran a downloader, so that
+# `echo $(curl url) | sh` still counts as a download piped to a shell.
+DOWNLOAD_MARK = "\x00download"
+
 STATEMENT_SEPARATORS = {";", "&", "&&", "||", ";;", "\n"}
 PIPES = {"|", "|&"}
 REDIRECT_CHARS = set("<>&|")
@@ -153,7 +157,14 @@ def pipelines(tokens: list[str]) -> list[list[list[str]]]:
     current: list[str] = []
     after_pipe = False
     in_comment = False
+    # Runs of parentheses come as one token; take them one at a time.
+    flat: list[str] = []
     for token in tokens:
+        flat.extend(token if token and set(token) <= set("()") else [token])
+    skip_until = 0
+    for position, token in enumerate(flat):
+        if position < skip_until:
+            continue
         # Bash continues a pipeline over newlines and comments that follow `|`.
         if in_comment:
             # Any punctuation token that holds a newline ends the comment.
@@ -174,13 +185,40 @@ def pipelines(tokens: list[str]) -> list[list[list[str]]]:
         after_pipe = False
         if token and set(token) <= set("()"):
             # `(cmd)` groups a command without ending the pipeline around it.
-            # Mid-stage it opens a substitution such as `$(cmd)`, which is a
-            # command of its own.
-            if "(" in token and current:
-                stages.append(current)
-                result.append(stages)
-                stages = []
-                current = []
+            # Mid-stage it opens a substitution such as `$(cmd)`: that is a
+            # command of its own, checked separately, and the stage it sits in
+            # carries on, so `curl $(x) url | sh` is still one pipeline.
+            if token == "(" and (current or (position and flat[position - 1] == "$")):
+                depth = 1
+                end = position + 1
+                while end < len(flat) and depth:
+                    depth += {"(": 1, ")": -1}.get(flat[end], 0)
+                    end += 1
+                inner = flat[position + 1 : end - 1 if depth == 0 else end]
+                skip_until = end
+                if not inner and current[-1].endswith("$"):
+                    # `$()` expands to nothing and the stage carries on. A
+                    # bare `$` is dropped so it is not taken for the command.
+                    if current[-1] == "$":
+                        current.pop()
+                    continue
+                if not inner:
+                    # `name() { ...; }` defines a function: its body is a
+                    # command list of its own, not arguments of `name`.
+                    stages.append(current)
+                    result.append(stages)
+                    stages = []
+                    current = []
+                    continue
+                inner_pipelines = pipelines(inner)
+                result.extend(inner_pipelines)
+                if any(
+                    word == DOWNLOAD_MARK or DOWNLOAD_WORD.search(word)
+                    for inner_stages in inner_pipelines
+                    for stage in inner_stages
+                    for word in stage
+                ):
+                    current.append(DOWNLOAD_MARK)
         elif token in PIPES:
             stages.append(current)
             current = []
@@ -544,6 +582,9 @@ def check_command(command: str, depth: int = 0) -> Decision | None:
         downloading = False
         for stage in stages:
             plain = strip_redirections(stage)
+            if DOWNLOAD_MARK in plain:
+                downloading = True
+                plain = [word for word in plain if word != DOWNLOAD_MARK]
             for quoted in quoted_commands(plain):
                 if DOWNLOAD_WORD.search(quoted):
                     downloading = True
