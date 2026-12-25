@@ -46,18 +46,23 @@ cd my-app
 git submodule update --init --recursive
 ```
 
-### 2. Replace Placeholders
+### 2. Bootstrap
 
-| Placeholder      | Description                   | Example      |
-| ---------------- | ----------------------------- | ------------ |
-| `{{APP_NAME}}`   | Application name (kebab-case) | `my-web-app` |
-| `{{APP_TITLE}}`  | Display title                 | `My Web App` |
-| `{{GITHUB_ORG}}` | GitHub org/username           | `FutureHax`  |
+The template builds as it is, with stand-in values recorded in `template-placeholders.json`. Swap them for yours:
 
 ```bash
-# Every tracked file that still has a placeholder, whatever its extension.
-git grep -lz -e '{{' | xargs -0 perl -pi -e 's/\{\{APP_NAME\}\}/my-app/g; s/\{\{APP_TITLE\}\}/My App/g; s/\{\{GITHUB_ORG\}\}/FutureHax/g'
+npm run bootstrap -- --name my-web-app --title "My Web App" --org FutureHax
 ```
+
+| Flag        | Description                                  | Example           |
+| ----------- | -------------------------------------------- | ----------------- |
+| `--name`    | Application name (kebab-case)                | `my-web-app`      |
+| `--title`   | Display title                                | `My Web App`      |
+| `--org`     | GitHub org/username                          | `FutureHax`       |
+| `--domain`  | Production host, optional (`localhost:3000`) | `app.example.com` |
+| `--dry-run` | List the files it would change, write none   |                   |
+
+The script rewrites only the files listed in `template-placeholders.json`, sets `isTemplate` to `false`, and deletes `.template-release-locked`. It runs once. While `.template-release-locked` exists, the Release workflow skips the release.
 
 ### 3. Install and start
 

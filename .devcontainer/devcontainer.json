@@ -1,5 +1,5 @@
 {
-  "name": "{{APP_TITLE}} Dev Container",
+  "name": "Next.js Web App Template Dev Container",
   "image": "mcr.microsoft.com/devcontainers/typescript-node:20",
   "features": {
     "ghcr.io/devcontainers/features/github-cli:1": {}

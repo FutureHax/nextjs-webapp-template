@@ -29,12 +29,12 @@ jobs:
           node-version: "24"
           cache: npm
 
-      - name: "Guard: skip if template not yet instantiated"
+      - name: "Guard: skip while the template release lock exists"
         id: guard
         run: |
-          if grep -rq '{{' package.json .releaserc.* release.config.* src/app/page.tsx 2>/dev/null; then
+          if [ -f .template-release-locked ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Unresolved template placeholders detected. Skipping release."
+            echo ".template-release-locked exists (run npm run bootstrap). Skipping release."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi

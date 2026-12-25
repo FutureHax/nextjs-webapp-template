@@ -1,12 +1,12 @@
 {
-  "name": "{{APP_NAME}}",
-  "displayName": "{{APP_TITLE}}",
+  "name": "nextjs-webapp-template",
+  "displayName": "Next.js Web App Template",
   "version": "1.0.0",
-  "description": "{{APP_TITLE}} - Next.js Web Application",
+  "description": "Next.js Web App Template - Next.js Web Application",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/{{GITHUB_ORG}}/{{APP_NAME}}.git"
+    "url": "https://github.com/FutureHax/nextjs-webapp-template.git"
   },
   "browserslist": {
     "development": [
@@ -74,6 +74,7 @@
   },
   "prettier": "./.shared-tooling/prettier/base.json",
   "scripts": {
+    "bootstrap": "node scripts/bootstrap.mjs",
     "predev": "node -e \"const f='../nextjs-common/scripts/link-local.mjs';if(require('fs').existsSync(f))process.exit(require('child_process').spawnSync(process.execPath,[f],{stdio:'inherit'}).status??1)\"",
     "dev": "next dev",
     "build": "next build",
