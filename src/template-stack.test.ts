@@ -55,6 +55,12 @@ describe("template stack", () => {
 });
 
 describe("template hygiene", () => {
+  it("tracks the current major of both commons packages", () => {
+    const { dependencies } = JSON.parse(readFileSync("package.json", "utf8"));
+    expect(dependencies["@futurehax/nextjs-common"]).toMatch(/^\^4\./);
+    expect(dependencies["@futurehax/nextjs-common-ui"]).toMatch(/^\^4\./);
+  });
+
   it("runs the test suite in CI", () => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(ci).toContain("npm run test:run");
