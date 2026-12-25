@@ -70,7 +70,7 @@ describe("template hygiene", () => {
     const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
     expect(scripts["test:e2e"]).toBe("playwright test");
     expect(existsSync("e2e/smoke.spec.ts")).toBe(true);
-    expect(readFileSync("vitest.config.ts", "utf8")).toContain('"e2e"');
+    expect(readFileSync("vitest.config.mjs", "utf8")).toContain('"e2e"');
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(ci).toContain("npx playwright install --with-deps chromium");
     expect(ci).toContain("npm run test:e2e");
