@@ -50,3 +50,11 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke test (Playwright)
+        run: npm run test:e2e
+        env:
+          E2E_SKIP_BUILD: "1"

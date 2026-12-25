@@ -6,7 +6,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
-    exclude: ["node_modules", ".next", "out", ".shared-tooling"],
+    exclude: ["node_modules", ".next", "out", ".shared-tooling", "e2e"],
   },
   resolve: {
     alias: {

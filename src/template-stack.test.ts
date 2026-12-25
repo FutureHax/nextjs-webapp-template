@@ -66,6 +66,16 @@ describe("template hygiene", () => {
     expect(ci).toContain("npm run test:run");
   });
 
+  it("keeps the Playwright smoke test out of Vitest and in CI", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+    expect(scripts["test:e2e"]).toBe("playwright test");
+    expect(existsSync("e2e/smoke.spec.ts")).toBe(true);
+    expect(readFileSync("vitest.config.ts", "utf8")).toContain('"e2e"');
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    expect(ci).toContain("npx playwright install --with-deps chromium");
+    expect(ci).toContain("npm run test:e2e");
+  });
+
   it("keeps a single ESLint config and a single commitlint config", () => {
     expect(existsSync(".eslintrc.json")).toBe(false);
     expect(existsSync("commitlint.config.ts")).toBe(false);

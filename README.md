@@ -98,6 +98,7 @@ npm run lint             # Run linter
 npm run type-check       # TypeScript checking
 npm run test             # Run tests (watch)
 npm run test:run         # Run tests once
+npm run test:e2e         # Build, start, and run the Playwright smoke test (needs `npx playwright install chromium` once)
 ```
 
 ## Deploy

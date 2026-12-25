@@ -43,6 +43,7 @@
     "@commitlint/cz-commitlint": "^21.2.0",
     "@eslint/js": "^10.0.1",
     "@futurehax/commons-doctor": "^0.5.2",
+    "@playwright/test": "^1.66.1",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^10.0.1",
@@ -86,7 +87,8 @@
     "prepare": "husky",
     "release": "semantic-release",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "test:e2e": "playwright test"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,md,json,css,scss}": [
