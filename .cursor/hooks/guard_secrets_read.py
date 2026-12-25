@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hooklib import allow, deny, first_path, read_payload
+from hooklib import allow, deny, first_path, path_variants, read_payload
 
 SENSITIVE_NAMES = {
     ".env",
@@ -32,13 +32,12 @@ ALLOWED_ENV_NAMES = {
 
 
 def is_sensitive(path: Path) -> bool:
-    name = path.name
-    lower = name.lower()
+    lower = path.name.lower()
     if lower in ALLOWED_ENV_NAMES:
         return False
-    if name in SENSITIVE_NAMES or lower in SENSITIVE_NAMES:
+    if lower in SENSITIVE_NAMES:
         return True
-    if name.startswith(".env.") or name == ".env":
+    if lower.startswith(".env.") or lower == ".env":
         return True
     if path.suffix.lower() in SENSITIVE_SUFFIXES:
         return True
@@ -65,7 +64,7 @@ def main() -> int:
     payload = read_payload()
     paths = [p for p in [first_path(payload), *attachment_paths(payload)] if p]
     for path in paths:
-        if is_sensitive(path):
+        if any(is_sensitive(variant) for variant in path_variants(path, payload)):
             return deny(
                 f"Blocked read of sensitive file: {path}",
                 "Do not load secrets into context. Use env vars or a secrets manager.",

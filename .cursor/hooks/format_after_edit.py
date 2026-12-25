@@ -49,6 +49,15 @@ def prettier_cmd(file_path: Path) -> list[str] | None:
     return None
 
 
+def project_parts(file_path: Path) -> tuple[str, ...]:
+    """Path components below the project root (the nearest ancestor with .git)."""
+    absolute = file_path if file_path.is_absolute() else Path.cwd() / file_path
+    for parent in absolute.parents:
+        if (parent / ".git").exists():
+            return absolute.relative_to(parent).parts
+    return absolute.parts
+
+
 def main() -> int:
     try:
         payload = read_payload()
@@ -57,7 +66,7 @@ def main() -> int:
             return 0
         if path.suffix.lower() not in EXTENSIONS:
             return 0
-        if any(part in SKIP_PARTS for part in path.parts):
+        if any(part in SKIP_PARTS for part in project_parts(path)):
             return 0
         cmd = prettier_cmd(path)
         if not cmd:
