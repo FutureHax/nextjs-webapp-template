@@ -1,12 +1,12 @@
 {
-  "name": "{{APP_NAME}}",
-  "displayName": "{{APP_TITLE}}",
+  "name": "nextjs-webapp-template",
+  "displayName": "Next.js Web App Template",
   "version": "1.0.0",
-  "description": "{{APP_TITLE}} - Next.js Web Application",
+  "description": "Next.js Web App Template - Next.js Web Application",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/{{GITHUB_ORG}}/{{APP_NAME}}.git"
+    "url": "https://github.com/FutureHax/nextjs-webapp-template.git"
   },
   "browserslist": {
     "development": [
@@ -25,8 +25,8 @@
     "@emotion/cache": "^11.14.0",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@futurehax/nextjs-common": "^3.0.0",
-    "@futurehax/nextjs-common-ui": "^3.0.0",
+    "@futurehax/nextjs-common": "^4.3.1",
+    "@futurehax/nextjs-common-ui": "^4.3.1",
     "@sendgrid/mail": "^8.1.6",
     "framer-motion": "^12.42.2",
     "lucide-react": "^1.24.0",
@@ -43,6 +43,7 @@
     "@commitlint/cz-commitlint": "^21.2.0",
     "@eslint/js": "^10.0.1",
     "@futurehax/commons-doctor": "^0.5.2",
+    "@playwright/test": "^1.66.1",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^10.0.1",
@@ -74,7 +75,8 @@
   },
   "prettier": "./.shared-tooling/prettier/base.json",
   "scripts": {
-    "predev": "node ../nextjs-common/scripts/link-local.mjs",
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "predev": "node -e \"const f='../nextjs-common/scripts/link-local.mjs';if(require('fs').existsSync(f))process.exit(require('child_process').spawnSync(process.execPath,[f],{stdio:'inherit'}).status??1)\"",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -85,7 +87,8 @@
     "prepare": "husky",
     "release": "semantic-release",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "test:e2e": "playwright test"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,md,json,css,scss}": [

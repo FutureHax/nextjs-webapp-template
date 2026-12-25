@@ -1,7 +1,7 @@
 {
-  "name": "{{APP_TITLE}}",
-  "short_name": "{{APP_NAME}}",
-  "description": "{{APP_TITLE}} - A Next.js Web Application",
+  "name": "Next.js Web App Template",
+  "short_name": "nextjs-webapp-template",
+  "description": "Next.js Web App Template - A Next.js Web Application",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

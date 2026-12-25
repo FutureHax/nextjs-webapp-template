@@ -1,12 +1,15 @@
 import { defineConfig } from "vitest/config";
-import path from "path";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   test: {
     globals: true,
     environment: "node",
     include: ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
-    exclude: ["node_modules", ".next", "out", ".shared-tooling"],
+    exclude: ["node_modules", ".next", "out", ".shared-tooling", "e2e"],
   },
   resolve: {
     alias: {

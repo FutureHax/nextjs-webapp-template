@@ -32,7 +32,7 @@ Bump commons versions manually (`npm i @futurehax/nextjs-common@latest @futureha
 - **React 19** with latest features
 - **Zod** for validation
 - **Semantic Release** for GitHub versioning (no npm publish)
-- **Devcontainer**, **ESLint + Prettier**, **Husky + commitlint**, and **Vitest**
+- **ESLint + Prettier**, **Husky + commitlint**, and **Vitest**
 
 ## Quick Start
 
@@ -41,22 +41,28 @@ Bump commons versions manually (`npm i @futurehax/nextjs-common@latest @futureha
 Click "Use this template" on GitHub or clone and rename:
 
 ```bash
-git clone https://github.com/r2DoesInc/nextjs-webapp-template.git my-app
+git clone https://github.com/FutureHax/nextjs-webapp-template.git my-app
 cd my-app
+git submodule update --init --recursive
 ```
 
-### 2. Replace Placeholders
+### 2. Bootstrap
 
-| Placeholder      | Description                   | Example      |
-| ---------------- | ----------------------------- | ------------ |
-| `{{APP_NAME}}`   | Application name (kebab-case) | `my-web-app` |
-| `{{APP_TITLE}}`  | Display title                 | `My Web App` |
-| `{{GITHUB_ORG}}` | GitHub org/username           | `FutureHax`  |
+The template builds as it is, with stand-in values recorded in `template-placeholders.json`. Swap them for yours:
 
 ```bash
-# macOS/Linux
-find . -type f \( -name "*.json" -o -name "*.yaml" -o -name "*.yml" -o -name "*.ts" -o -name "*.tsx" -o -name "*.md" -o -name "Taskfile.yml" \) -exec sed -i '' 's/{{APP_NAME}}/my-app/g' {} +
+npm run bootstrap -- --name my-web-app --title "My Web App" --org FutureHax
 ```
+
+| Flag        | Description                                  | Example           |
+| ----------- | -------------------------------------------- | ----------------- |
+| `--name`    | Application name (kebab-case)                | `my-web-app`      |
+| `--title`   | Display title                                | `My Web App`      |
+| `--org`     | GitHub org/username                          | `FutureHax`       |
+| `--domain`  | Production host, optional (`localhost:3000`) | `app.example.com` |
+| `--dry-run` | List the files it would change, write none   |                   |
+
+The script rewrites only the files listed in `template-placeholders.json`, sets `isTemplate` to `false`, and deletes `.template-release-locked`. It runs once. While `.template-release-locked` exists, the Release workflow skips the release.
 
 ### 3. Install and start
 
@@ -68,7 +74,6 @@ npm run dev
 ## Project Structure
 
 ```
-├── .devcontainer/           # Dev container configuration
 ├── .github/
 │   └── workflows/
 │       └── ci.yml           # CI pipeline
@@ -92,6 +97,7 @@ npm run lint             # Run linter
 npm run type-check       # TypeScript checking
 npm run test             # Run tests (watch)
 npm run test:run         # Run tests once
+npm run test:e2e         # Build, start, and run the Playwright smoke test (needs `npx playwright install chromium` once)
 ```
 
 ## Deploy

@@ -1,0 +1,15 @@
+{
+  "isTemplate": true,
+  "placeholders": {
+    "appName": "nextjs-webapp-template",
+    "appTitle": "Next.js Web App Template",
+    "githubOrg": "FutureHax",
+    "domain": "localhost:3000"
+  },
+  "files": {
+    "appName": ["package-lock.json", "package.json", "public/manifest.json", "src/lib/site.ts"],
+    "appTitle": ["package.json", "public/manifest.json", "src/lib/site.ts"],
+    "githubOrg": [".github/CODEOWNERS", "LICENSE", "package.json", "src/lib/site.ts"],
+    "domain": ["src/lib/site.ts"]
+  }
+}
