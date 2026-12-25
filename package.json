@@ -74,7 +74,7 @@
   },
   "prettier": "./.shared-tooling/prettier/base.json",
   "scripts": {
-    "predev": "node ../nextjs-common/scripts/link-local.mjs",
+    "predev": "node -e \"const f='../nextjs-common/scripts/link-local.mjs';if(require('fs').existsSync(f))process.exit(require('child_process').spawnSync(process.execPath,[f],{stdio:'inherit'}).status??1)\"",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

@@ -41,8 +41,9 @@ Bump commons versions manually (`npm i @futurehax/nextjs-common@latest @futureha
 Click "Use this template" on GitHub or clone and rename:
 
 ```bash
-git clone https://github.com/r2DoesInc/nextjs-webapp-template.git my-app
+git clone https://github.com/FutureHax/nextjs-webapp-template.git my-app
 cd my-app
+git submodule update --init --recursive
 ```
 
 ### 2. Replace Placeholders
@@ -54,8 +55,8 @@ cd my-app
 | `{{GITHUB_ORG}}` | GitHub org/username           | `FutureHax`  |
 
 ```bash
-# macOS/Linux
-find . -type f \( -name "*.json" -o -name "*.yaml" -o -name "*.yml" -o -name "*.ts" -o -name "*.tsx" -o -name "*.md" -o -name "Taskfile.yml" \) -exec sed -i '' 's/{{APP_NAME}}/my-app/g' {} +
+# Every tracked file that still has a placeholder, whatever its extension.
+git grep -lz -e '{{' | xargs -0 perl -pi -e 's/\{\{APP_NAME\}\}/my-app/g; s/\{\{APP_TITLE\}\}/My App/g; s/\{\{GITHUB_ORG\}\}/FutureHax/g'
 ```
 
 ### 3. Install and start

@@ -1,4 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const forbiddenDeps = [
@@ -48,5 +51,27 @@ describe("template stack", () => {
     for (const path of forbiddenPaths) {
       expect(existsSync(path), path).toBe(false);
     }
+  });
+});
+
+describe("template hygiene", () => {
+  it("runs the test suite in CI", () => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    expect(ci).toContain("npm run test:run");
+  });
+
+  it("keeps a single ESLint config and a single commitlint config", () => {
+    expect(existsSync(".eslintrc.json")).toBe(false);
+    expect(existsSync("commitlint.config.ts")).toBe(false);
+    expect(existsSync("eslint.config.mjs")).toBe(true);
+    expect(existsSync("commitlint.config.cjs")).toBe(true);
+  });
+
+  it("lets predev pass when there is no sibling nextjs-common checkout", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+    const emptyParent = mkdtempSync(join(tmpdir(), "predev-"));
+    const appDir = join(emptyParent, "app");
+    mkdirSync(appDir);
+    expect(() => execSync(scripts.predev, { cwd: appDir, stdio: "pipe" })).not.toThrow();
   });
 });
