@@ -49,14 +49,16 @@ def is_protected(path: Path, parts: list[str]) -> str | None:
         return "credentials file"
     if "service-account" in lower and path.suffix.lower() == ".json":
         return "service account key"
-    if "packs" in parts and "_source" not in parts and (is_leveldb_file(path) or is_pack_dir(path)):
+    if "packs" in parts and "_source" not in parts and (is_leveldb_file(path) or is_pack_dir(path, parts)):
         return "Foundry LevelDB pack. Edit packs/_source instead"
     return None
 
 
-def is_pack_dir(path: Path) -> bool:
-    """`packs/<name>` itself: a compiled pack is a directory."""
-    return path.parent.name.lower() == "packs" and path.suffix == "" and path.name.lower() != "_source"
+def is_pack_dir(path: Path, parts: list[str]) -> bool:
+    """`packs/<name>` itself: a compiled pack is a directory of a Foundry package's `packs`."""
+    if path.parent.name.lower() != "packs" or path.suffix != "" or path.name.lower() == "_source":
+        return False
+    return is_foundry_packs(path.parent, parts)
 
 
 FOUNDRY_MANIFESTS = ("module.json", "system.json", "world.json")
@@ -66,6 +68,11 @@ def is_foundry_packs(packs_dir: Path, parts: list[str]) -> bool:
     """A `packs` directory that belongs to a Foundry package, not just any folder of that name."""
     if "foundry_vtt" in parts:
         return True
+    # A relative path would be looked up from the hook's own working directory, not the
+    # payload's. `path_variants` also yields its absolute forms, as written and with
+    # symlinks followed, and those are checked.
+    if not packs_dir.is_absolute():
+        return False
     return any((packs_dir.parent / manifest).is_file() for manifest in FOUNDRY_MANIFESTS)
 
 

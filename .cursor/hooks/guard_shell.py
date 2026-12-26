@@ -14,6 +14,8 @@ Decision = tuple[str, str, str]
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 DOWNLOADERS = {"curl", "wget", "fetch"}
 MAX_DEPTH = 4
+# Substitutions nested deeper than this are refused, not parsed.
+MAX_SUBSTITUTION_DEPTH = 32
 
 # Commands that run another command given as their arguments.
 WRAPPERS = {
@@ -150,8 +152,13 @@ def tokenize(command: str) -> list[str]:
     return list(lexer)
 
 
-def pipelines(tokens: list[str]) -> list[list[list[str]]]:
-    """Split tokens into pipelines, each a list of stages."""
+def pipelines(tokens: list[str], level: int = 0) -> list[list[list[str]]]:
+    """Split tokens into pipelines, each a list of stages.
+
+    Raises RecursionError when substitutions nest too deeply to inspect.
+    """
+    if level > MAX_SUBSTITUTION_DEPTH:
+        raise RecursionError("substitutions nested too deeply")
     result: list[list[list[str]]] = []
     stages: list[list[str]] = []
     current: list[str] = []
@@ -210,7 +217,7 @@ def pipelines(tokens: list[str]) -> list[list[list[str]]]:
                     stages = []
                     current = []
                     continue
-                inner_pipelines = pipelines(inner)
+                inner_pipelines = pipelines(inner, level + 1)
                 result.extend(inner_pipelines)
                 if any(
                     word == DOWNLOAD_MARK or DOWNLOAD_WORD.search(word)
@@ -616,6 +623,8 @@ def check_inner(command: str, depth: int) -> Decision | None:
     """Check a nested command without letting a parse failure end the outer check."""
     try:
         return check_command(command, depth)
+    except RecursionError:
+        return TOO_DEEP
     except ValueError:
         return check_unparsable(command)
 
@@ -650,6 +659,9 @@ def main() -> int:
 
     try:
         decision = check_command(command)
+    except RecursionError:
+        # Too deeply nested to inspect: refuse it, never let it through unread.
+        decision = TOO_DEEP
     except ValueError:
         decision = check_unparsable(command)
 

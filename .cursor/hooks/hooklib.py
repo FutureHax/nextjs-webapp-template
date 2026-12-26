@@ -98,20 +98,23 @@ def base_dir(payload: dict[str, Any]) -> Path:
 
 
 def path_variants(path: Path, payload: dict[str, Any]) -> list[Path]:
-    """The path as given, plus its absolute form with symlinks followed.
+    """The path as given, its absolute form as written, and that form with symlinks followed.
 
-    A relative path is resolved against the payload's working directory, so
-    checks that look at parent directories or at files on disk see the real
-    location.
+    A relative path is placed under the payload's working directory, so checks
+    that look at parent directories or at files on disk see where the path sits
+    in the project (the logical location) and where it really lands. A relative
+    path and the same path written absolute are then judged alike.
     """
     variants = [path]
     try:
         absolute = path if path.is_absolute() else base_dir(payload) / path
+        logical = Path(os.path.normpath(absolute))
         resolved = Path(os.path.realpath(absolute))
     except (OSError, ValueError):
         return variants
-    if resolved != path:
-        variants.append(resolved)
+    for variant in (logical, resolved):
+        if variant not in variants:
+            variants.append(variant)
     return variants
 
 
@@ -126,13 +129,21 @@ def workspace_parts(path: Path, payload: dict[str, Any]) -> list[str]:
     """
     if path.is_absolute():
         try:
-            root = next(
-                (parent for parent in path.parents if (parent / ".git").exists()),
-                Path(os.path.realpath(base_dir(payload))),
-            )
-            return [part.lower() for part in path.relative_to(root).parts]
+            git_root = next((parent for parent in path.parents if (parent / ".git").exists()), None)
+            if git_root is not None:
+                roots = [git_root]
+            else:
+                # The path may spell the working directory as written or with symlinks
+                # followed (`path_variants` yields both), so either spelling is the boundary.
+                base = base_dir(payload)
+                roots = [Path(os.path.realpath(base)), Path(os.path.abspath(base))]
         except (OSError, ValueError):
-            pass
+            roots = []
+        for root in roots:
+            try:
+                return [part.lower() for part in path.relative_to(root).parts]
+            except ValueError:
+                continue
     return [part.lower() for part in path.parts]
 
 
