@@ -49,7 +49,40 @@ STATEMENT_SEPARATORS = {";", "&", "&&", "||", ";;", "\n"}
 PIPES = {"|", "|&"}
 REDIRECT_CHARS = set("<>&|")
 
-GIT_OPTIONS_WITH_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+GIT_OPTIONS_WITH_VALUES = {
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+    "--attr-source",
+    "--super-prefix",
+}
+# Global options that never take a separate value. Any other option is read
+# both ways: with and without a value after it.
+GIT_FLAG_OPTIONS = {
+    "-p",
+    "-P",
+    "-h",
+    "-v",
+    "--paginate",
+    "--no-pager",
+    "--bare",
+    "--no-replace-objects",
+    "--no-lazy-fetch",
+    "--no-optional-locks",
+    "--no-advice",
+    "--literal-pathspecs",
+    "--glob-pathspecs",
+    "--noglob-pathspecs",
+    "--icase-pathspecs",
+    "--version",
+    "--help",
+    "--html-path",
+    "--man-path",
+    "--info-path",
+}
 
 # Used only when the command cannot be tokenized (for example an unclosed quote).
 RAW_GIT = re.compile(r"(?:^|[;&\n|(])\s*(?:\S*/)?git\b", re.IGNORECASE)
@@ -137,9 +170,105 @@ def normalize_line_continuations(command: str) -> str:
     )
 
 
+ANSI_C_ESCAPES = {
+    "a": "\a",
+    "b": "\b",
+    "e": "\x1b",
+    "E": "\x1b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "?": "?",
+}
+ANSI_C_NUMBER = re.compile(r"x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})")
+
+
+def decode_ansi_c(body: str) -> str:
+    """The text Bash makes of the inside of `$'...'`."""
+    out: list[str] = []
+    index = 0
+    while index < len(body):
+        char = body[index]
+        following = body[index + 1 : index + 2]
+        if char != "\\" or not following:
+            out.append(char)
+            index += 1
+        elif following in ANSI_C_ESCAPES:
+            out.append(ANSI_C_ESCAPES[following])
+            index += 2
+        elif following == "c" and index + 2 < len(body):
+            out.append(chr(ord(body[index + 2]) & 0x1F))
+            index += 3
+        else:
+            match = ANSI_C_NUMBER.match(body, index + 1)
+            if not match:
+                out.append(char + following)
+                index += 2
+                continue
+            octal = match.group(4)
+            code = int(octal, 8) & 0xFF if octal else int(match.group(1) or match.group(2) or match.group(3), 16)
+            if code > 0x10FFFF:
+                raise ValueError("escape outside the character range")
+            out.append(chr(code))
+            index = match.end()
+    # Bash ends the string at a NUL.
+    return "".join(out).split("\x00", 1)[0]
+
+
+def expand_dollar_quotes(command: str) -> str:
+    """Rewrite Bash `$'...'` and `$"..."` as plain quoting, which shlex reads.
+
+    `$'--no-verify'` and `$'\\x2d-force'` are the flags they spell. shlex would
+    keep the `$` and leave the escapes alone, and the flag would go unseen.
+    Raises ValueError when a `$'` is never closed.
+    """
+    out: list[str] = []
+    index = 0
+    quote = ""
+    length = len(command)
+    while index < length:
+        char = command[index]
+        following = command[index + 1 : index + 2]
+        if quote == "'":
+            if char == "'":
+                quote = ""
+            out.append(char)
+            index += 1
+        elif char == "\\" and following:
+            out.append(char + following)
+            index += 2
+        elif quote == '"':
+            if char == '"':
+                quote = ""
+            out.append(char)
+            index += 1
+        elif char == "$" and following == "'":
+            end = index + 2
+            while end < length and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            if end >= length:
+                raise ValueError("No closing quotation")
+            out.append(shlex.quote(decode_ansi_c(command[index + 2 : end])))
+            index = end + 1
+        elif char == "$" and following == '"':
+            # A locale translation: the same text as plain double quotes.
+            index += 1
+        else:
+            if char in "'\"":
+                quote = char
+            out.append(char)
+            index += 1
+    return "".join(out)
+
+
 def tokenize(command: str) -> list[str]:
     lexer = shlex.shlex(
-        normalize_line_continuations(command),
+        expand_dollar_quotes(normalize_line_continuations(command)),
         posix=True,
         punctuation_chars=";&|<>()\n",
     )
@@ -263,12 +392,15 @@ def base_name(token: str) -> str:
     return token.rsplit("/", 1)[-1].lower()
 
 
-def unwrap(tokens: list[str]) -> list[str]:
+def unwrap(tokens: list[str]) -> list[list[str]]:
     """Skip keywords, env assignments and wrappers such as sudo, env and nohup.
 
-    Wrapper options are not parsed: after a wrapper, the command is the first
-    word that names something this guard inspects. That holds for options the
-    guard has never heard of, such as `sudo --user root git ...`.
+    Returns every command the words may run. Wrapper options are not parsed,
+    so after a wrapper each word that names something this guard inspects is
+    taken as a possible command. That holds for options the guard has never
+    heard of, such as `sudo --user root git ...`, and for an option value that
+    only looks like a command, such as `env -u git rm -rf /`: both `git rm ...`
+    and `rm -rf /` are checked.
     """
     index = 0
     wrapped = False
@@ -290,19 +422,21 @@ def unwrap(tokens: list[str]) -> list[str]:
             break
     rest = tokens[index:]
     if not wrapped:
-        return rest
+        return [rest]
+    found: list[list[str]] = []
     for offset, token in enumerate(rest):
         name = base_name(token)
         if name in GUARDED or name in SHELLS or name in DOWNLOADERS:
-            return rest[offset:]
+            found.append(rest[offset:])
         if name == "env":
             env_seen = True
         # `-S` is the split-string option of env only; sudo has its own `-S`.
         elif env_seen and (token in {"-S", "--split-string"} or token.startswith(("-S", "--split-string="))):
             split_string = env_split_string(rest[offset:])
             if split_string is not None:
-                return unwrap(split_string)
-    return rest
+                found.extend(unwrap(split_string))
+                break
+    return found or [rest]
 
 
 def quoted_commands(tokens: list[str]) -> list[str]:
@@ -356,21 +490,34 @@ def short_flags(token: str, value_options: set[str] | None = None) -> str:
     return flags
 
 
-def git_parts(tokens: list[str]) -> tuple[list[str], str | None, list[str]]:
-    """Split a git command into global options, subcommand and arguments."""
-    index = 1
-    global_options: list[str] = []
-    while index < len(tokens):
+def git_parts(tokens: list[str]) -> list[tuple[list[str], str | None, list[str]]]:
+    """Every way to split a git command into global options, subcommand and arguments.
+
+    An option this guard does not know may or may not take the next word as
+    its value, so both readings are returned. `git --attr-source x push -f`
+    is then a push whichever way a new option like that one works.
+    """
+    pending = [1]
+    seen: set[int] = set()
+    subcommands: list[int] = []
+    while pending:
+        index = pending.pop()
+        if index in seen or index >= len(tokens):
+            continue
+        seen.add(index)
         token = tokens[index]
         if token in GIT_OPTIONS_WITH_VALUES:
-            global_options.extend(tokens[index : index + 2])
-            index += 2
+            pending.append(index + 2)
         elif token.startswith("-"):
-            global_options.append(token)
-            index += 1
+            pending.append(index + 1)
+            attached = "=" in token or (token[:2] in {"-c", "-C"} and len(token) > 2)
+            if token not in GIT_FLAG_OPTIONS and not attached:
+                pending.append(index + 2)
         else:
-            return global_options, token.lower(), tokens[index + 1 :]
-    return global_options, None, []
+            subcommands.append(index)
+    if not subcommands:
+        return [(tokens[1:], None, [])]
+    return [(tokens[1:index], tokens[index].lower(), tokens[index + 1 :]) for index in sorted(subcommands)]
 
 
 def overrides_hooks_path(global_options: list[str]) -> bool:
@@ -461,7 +608,11 @@ def is_config_read(args: list[str]) -> bool:
 
 def check_git(tokens: list[str]) -> Decision | None:
     stmt = shlex.join(tokens)
-    global_options, subcommand, args = git_parts(tokens)
+    found = [check_git_reading(stmt, *reading) for reading in git_parts(tokens)]
+    return worst([decision for decision in found if decision])
+
+
+def check_git_reading(stmt: str, global_options: list[str], subcommand: str | None, args: list[str]) -> Decision | None:
     if overrides_hooks_path(global_options) or skips_hooks(subcommand, args):
         return (
             "deny",
@@ -557,6 +708,7 @@ def check_command(command: str, depth: int = 0) -> Decision | None:
     """Inspect a command line. Raises ValueError when it cannot be tokenized."""
     if depth > MAX_DEPTH:
         return TOO_DEEP
+    command = expand_dollar_quotes(normalize_line_continuations(command))
     pipe_to_shell: Decision = (
         "deny",
         f"Blocked pipe-to-shell download: {command}",
@@ -598,24 +750,27 @@ def check_command(command: str, depth: int = 0) -> Decision | None:
                 found_quoted = check_inner(quoted, depth + 1)
                 if found_quoted:
                     decisions.append(found_quoted)
-            stage_tokens = unwrap(plain)
-            if not stage_tokens:
-                continue
-            name = base_name(stage_tokens[0])
-            if downloading and (name in SHELLS or name in {"eval", "source", "."}):
-                decisions.append(pipe_to_shell)
-            nested = nested_command(name, stage_tokens)
-            if name in DOWNLOADERS or (nested and DOWNLOAD_WORD.search(nested)):
-                downloading = True
-            found: Decision | None = None
-            if name == "git":
-                found = check_git(stage_tokens)
-            elif name == "rm":
-                found = check_rm(stage_tokens)
-            elif nested:
-                found = check_inner(nested, depth + 1)
-            if found:
-                decisions.append(found)
+            # What ran before this stage decides whether it is fed a download:
+            # `sudo curl -o sh url` names a shell but pipes nothing into one.
+            fed_download = downloading
+            for stage_tokens in unwrap(plain):
+                if not stage_tokens:
+                    continue
+                name = base_name(stage_tokens[0])
+                if fed_download and (name in SHELLS or name in {"eval", "source", "."}):
+                    decisions.append(pipe_to_shell)
+                nested = nested_command(name, stage_tokens)
+                if name in DOWNLOADERS or (nested and DOWNLOAD_WORD.search(nested)):
+                    downloading = True
+                found: Decision | None = None
+                if name == "git":
+                    found = check_git(stage_tokens)
+                elif name == "rm":
+                    found = check_rm(stage_tokens)
+                elif nested:
+                    found = check_inner(nested, depth + 1)
+                if found:
+                    decisions.append(found)
     return worst(decisions)
 
 

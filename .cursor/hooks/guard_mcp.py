@@ -102,19 +102,45 @@ def parsed_input(payload: dict) -> dict:
     return {}
 
 
-def call_args(data: dict) -> dict:
-    args = data.get("args")
-    if isinstance(args, str) and args.strip().startswith("{"):
+def as_object(value: object) -> dict | None:
+    """A JSON object given as a dict or as text. None when it is anything else."""
+    if isinstance(value, str):
         try:
-            args = json.loads(args)
+            value = json.loads(value)
         except json.JSONDecodeError:
-            args = None
-    return args if isinstance(args, dict) else data
+            return None
+    return value if isinstance(value, dict) else None
 
 
-def is_dry_run(data: dict) -> bool:
-    value = call_args(data).get("dry_run")
-    return value is True or value == "true"
+def proxy_args(data: dict) -> dict | None:
+    """The arguments the MCP proxy runs a call with. None when they cannot be read.
+
+    The proxy runs `args_json` when it decodes to an object that is not empty,
+    and `args` otherwise. No other key is run.
+    """
+    raw = data.get("args_json")
+    if isinstance(raw, str):
+        if raw.strip():
+            try:
+                raw = json.loads(raw)
+            except json.JSONDecodeError:
+                return None
+            if isinstance(raw, str):
+                # JSON text that holds a string, not an object.
+                return None
+        else:
+            raw = None
+    # Nothing, null and an empty object all leave the call to `args`.
+    if raw is not None and raw != {}:
+        return raw if isinstance(raw, dict) else None
+    args = data.get("args")
+    if args is None:
+        return {}
+    return as_object(args)
+
+
+def is_dry_run(args: dict | None) -> bool:
+    return args is not None and (args.get("dry_run") is True or args.get("dry_run") == "true")
 
 
 def split_inner(inner: str) -> tuple[str, str]:
@@ -135,12 +161,13 @@ def is_paid(server: str, tool: str) -> bool:
     return is_lemon(server, tool) or any(marker in server or marker in lower for marker in PAID_MARKERS)
 
 
-def needs_approval(server: str, tool: str, data: dict) -> bool:
+def needs_approval(server: str, tool: str, args: dict | None) -> bool:
+    """`args` are the arguments the tool is run with, or None when they cannot be read."""
     if is_read_only(tool):
         return False
     # Lemon Squeezy writes preview with dry_run. Meshy and Instagram have no such switch.
     if is_lemon(server, tool) and "promote_to_live" not in tool.lower():
-        return not is_dry_run(data)
+        return not is_dry_run(args)
     return True
 
 
@@ -166,7 +193,7 @@ def main() -> int:
                     "A beforeMCPExecution hook could not tell which tool this write calls.",
                 )
             return allow()
-        if is_paid(inner_server, inner_tool) and needs_approval(inner_server, inner_tool, data):
+        if is_paid(inner_server, inner_tool) and needs_approval(inner_server, inner_tool, proxy_args(data)):
             return ask(
                 f"Approve live/paid MCP write: {name} {inner}",
                 "This MCP call can publish or spend credits. Wait for approval.",

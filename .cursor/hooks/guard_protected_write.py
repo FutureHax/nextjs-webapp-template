@@ -5,7 +5,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hooklib import allow, ask, deny, first_path, patch_paths, path_variants, read_payload, workspace_parts
+from hooklib import (
+    allow,
+    ask,
+    deny,
+    first_path,
+    patch_paths,
+    patch_removes,
+    path_variants,
+    read_payload,
+    workspace_parts,
+)
 
 WRITE_TOOLS = {
     "write",
@@ -55,10 +65,19 @@ def is_protected(path: Path, parts: list[str]) -> str | None:
 
 
 def is_pack_dir(path: Path, parts: list[str]) -> bool:
-    """`packs/<name>` itself: a compiled pack is a directory of a Foundry package's `packs`."""
-    if path.parent.name.lower() != "packs" or path.suffix != "" or path.name.lower() == "_source":
+    """`packs/<name>` itself: a compiled pack is a directory of a Foundry package's `packs`.
+
+    A name with no extension is taken for a pack. A name with one, such as
+    `items.v2`, is a pack when it is a directory on disk; `packs/README.md`
+    stays an ordinary file. Only an absolute path is looked up on disk: a
+    relative one would be read from the hook's own working directory, and
+    `path_variants` also yields its absolute forms.
+    """
+    if path.parent.name.lower() != "packs" or path.name.lower() == "_source":
         return False
-    return is_foundry_packs(path.parent, parts)
+    if not is_foundry_packs(path.parent, parts):
+        return False
+    return path.suffix == "" or (path.is_absolute() and path.is_dir())
 
 
 FOUNDRY_MANIFESTS = ("module.json", "system.json", "world.json")
@@ -109,6 +128,8 @@ def main() -> int:
     if name and not is_write_tool(name):
         return allow()
     targets = [p for p in [first_path(payload)] if p]
+    # A patch can delete, move or rename a file as well as write one.
+    removes = is_delete_tool(name) or (is_patch_tool(name) and patch_removes(payload))
     if is_patch_tool(name):
         targets.extend(patch_paths(payload))
         if not targets:
@@ -120,7 +141,7 @@ def main() -> int:
         for path in path_variants(target, payload):
             parts = workspace_parts(path, payload)
             reason = is_protected(path, parts)
-            if not reason and is_delete_tool(name) and is_pack_container(path, parts):
+            if not reason and removes and is_pack_container(path, parts):
                 reason = "Foundry packs directory. Edit packs/_source instead"
             if reason:
                 return deny(

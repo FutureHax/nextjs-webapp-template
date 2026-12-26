@@ -176,6 +176,21 @@ def patch_bodies(payload: dict[str, Any]) -> list[str]:
     return bodies
 
 
+PATCH_REMOVAL = re.compile(
+    r"^(?:\*\*\* Delete File: |\*\*\* Move to: |deleted file mode |rename from |\+\+\+ /dev/null)",
+    re.MULTILINE,
+)
+
+
+def patch_removes(payload: dict[str, Any]) -> bool:
+    """True when a patch body deletes, moves or renames a file.
+
+    The patch is not split by file: every path it names is then treated as one
+    that may go away.
+    """
+    return any(PATCH_REMOVAL.search(body) for body in patch_bodies(payload))
+
+
 def patch_paths(payload: dict[str, Any]) -> list[Path]:
     """Files named by a patch body: `*** Update File:` and unified diff headers."""
     found: list[Path] = []
