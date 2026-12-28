@@ -85,7 +85,12 @@ GIT_FLAG_OPTIONS = {
 }
 
 # Used only when the command cannot be tokenized (for example an unclosed quote).
-RAW_GIT = re.compile(r"(?:^|[;&\n|(])\s*(?:\S*/)?git\b", re.IGNORECASE)
+RAW_GIT = re.compile(
+    r"(?:^|[;&\n|(])\s*"
+    r"(?:(?:\S*/)?(?:sudo|doas|env|command|exec|nohup|time|nice|ionice|xargs)\b[^;&\n|]*\s)?"
+    r"(?:\S*/)?git\b",
+    re.IGNORECASE,
+)
 RAW_RM = re.compile(r"\brm\b[^\n]*\s/\*?(?:\s|$)")
 RAW_PIPE_SHELL = re.compile(
     r"\b(?:curl|wget|fetch)\b[^\n]*\|&?\s*(?:#[^\n]*\n\s*)*[^\n|]*\b(?:ba|z|da|k|fi)?sh\b",
@@ -98,6 +103,8 @@ SUBSTITUTED_DOWNLOAD = re.compile(
     re.IGNORECASE,
 )
 DOWNLOAD_WORD = re.compile(r"(?:^|[\s/;&|(`])(?:curl|wget|fetch)\b", re.IGNORECASE)
+# A download anywhere after a substitution opens: "$(curl ...)" or `curl ...`.
+QUOTED_DOWNLOAD = re.compile(r"(?:\$\(|`)(?:[\s\S]*[\s/;&|(`])?(?:curl|wget|fetch)\b", re.IGNORECASE)
 SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
 GIT_CONFIG_ENV = re.compile(r"^GIT_CONFIG[A-Z0-9_]*=")
 
@@ -162,14 +169,6 @@ COMMIT_VALUE_OPTIONS = {
 REBASE_VALUE_SHORTS = set("sXxC")
 
 
-def normalize_line_continuations(command: str) -> str:
-    return re.sub(
-        r"(?<!\\)((?:\\\\)*)\\\n",
-        lambda match: match.group(1),
-        command,
-    )
-
-
 ANSI_C_ESCAPES = {
     "a": "\a",
     "b": "\b",
@@ -220,57 +219,187 @@ def decode_ansi_c(body: str) -> str:
     return "".join(out).split("\x00", 1)[0]
 
 
-def expand_dollar_quotes(command: str) -> str:
-    """Rewrite Bash `$'...'` and `$"..."` as plain quoting, which shlex reads.
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:\\.|'[^']*'|"[^"]*"|[^\s;&|<>()'"\\])+)""")
+# Quoting inside a comment means nothing to Bash and must not reach shlex.
+COMMENT_QUOTES = str.maketrans(dict.fromkeys("'\"\\$`", " "))
 
-    `$'--no-verify'` and `$'\\x2d-force'` are the flags they spell. shlex would
-    keep the `$` and leave the escapes alone, and the flag would go unseen.
+
+def heredoc_end(command: str, start: int, word: str, strip_tabs: bool) -> tuple[int, int] | None:
+    """Where the body that begins at `start` stops, and where the next line begins."""
+    delimiter = re.sub(r"\\(.)|['\"]", lambda match: match.group(1) or "", word)
+    index = start
+    while index < len(command):
+        newline = command.find("\n", index)
+        end = len(command) if newline < 0 else newline
+        line = command[index:end]
+        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+            return index, min(end + 1, len(command))
+        index = end + 1
+    return None
+
+
+def read_shell(command: str) -> tuple[str, list[str]]:
+    """Rewrite a command line in plain quoting, which shlex reads.
+
+    - `$'...'` and `$"..."` become the text they spell. shlex would keep the
+      `$` and leave the escapes alone, and a flag in them would go unseen.
+    - Line continuations are joined, but not in single quotes or comments.
+    - A comment keeps its words and loses its quote characters, so that an
+      apostrophe in it cannot swallow the next line.
+    - Here-document bodies are taken out and returned beside the line. They may
+      be fed to a shell, so the caller checks each as a command of its own.
+
     Raises ValueError when a `$'` is never closed.
     """
     out: list[str] = []
+    bodies: list[str] = []
+    pending: list[tuple[str, bool]] = []
     index = 0
     quote = ""
+    word_start = True
     length = len(command)
+
+    def past_continuations(position: int) -> int:
+        while command.startswith("\\\n", position):
+            position += 2
+        return position
+
     while index < length:
+        if quote != "'":
+            index = past_continuations(index)
+            if index >= length:
+                break
         char = command[index]
-        following = command[index + 1 : index + 2]
-        if quote == "'":
-            if char == "'":
+        if quote:
+            if char == "\\" and quote == '"':
+                out.append(command[index : index + 2])
+                index += 2
+                continue
+            if char == quote:
                 quote = ""
             out.append(char)
             index += 1
-        elif char == "\\" and following:
-            out.append(char + following)
+            continue
+        at_word_start = word_start
+        word_start = char in " \t\r\n;&|<>()"
+        if char == "\\":
+            out.append(command[index : index + 2])
             index += 2
-        elif quote == '"':
-            if char == '"':
-                quote = ""
-            out.append(char)
-            index += 1
+            continue
+        after = past_continuations(index + 1)
+        following = command[after : after + 1]
+        if char == "#" and at_word_start:
+            end = command.find("\n", index)
+            end = length if end < 0 else end
+            out.append(command[index:end].translate(COMMENT_QUOTES))
+            index = end
+        elif char == "$" and following == "$":
+            # `$$` is the shell's process id: its second `$` opens no quote.
+            out.append("$$")
+            index = after + 1
         elif char == "$" and following == "'":
-            end = index + 2
+            end = after + 1
             while end < length and command[end] != "'":
                 end += 2 if command[end] == "\\" else 1
             if end >= length:
                 raise ValueError("No closing quotation")
-            out.append(shlex.quote(decode_ansi_c(command[index + 2 : end])))
+            out.append(shlex.quote(decode_ansi_c(command[after + 1 : end])))
             index = end + 1
         elif char == "$" and following == '"':
             # A locale translation: the same text as plain double quotes.
+            index = after
+        elif command.startswith("<<<", index):
+            out.append("<<<")
+            index += 3
+        elif command.startswith("<<", index):
+            match = HEREDOC.match(command, index)
+            if match:
+                pending.append((match.group(2), bool(match.group(1))))
+            out.append("<<")
+            index += 2
+        elif char == "\n":
+            out.append(char)
             index += 1
+            for word, strip_tabs in pending:
+                found = heredoc_end(command, index, word, strip_tabs)
+                if found is None:
+                    # Not a here-document after all, such as `$((1<<2))`.
+                    break
+                bodies.append(command[index : found[0]])
+                index = found[1]
+            pending = []
         else:
             if char in "'\"":
                 quote = char
             out.append(char)
             index += 1
+    return "".join(out), bodies
+
+
+PUNCTUATION = ";&|<>()\n"
+OPERATOR = re.compile(r"&>>?|<<<|<<|>>|<&|>&|<>|>\||&&|\|\||\|&|;;|[;&|<>()\n]")
+# Private-use characters that stand for quoted punctuation, or a quoted `#`,
+# while a line is split.
+MARK_BASE = 0xF0000
+MARKS = {MARK_BASE + offset: char for offset, char in enumerate(PUNCTUATION + "#")}
+MARKED = {char: chr(code) for code, char in MARKS.items()}
+
+
+def mark_quoted_punctuation(command: str) -> str:
+    """Replace quoted or escaped punctuation with marks.
+
+    shlex drops the quotes, so `git push '(' --force ')'` would read like a
+    subshell and the flag would leave its command. Expects plain quoting, as
+    `read_shell` returns it.
+    """
+    # A mark that is already in the text is not one of ours.
+    command = command.translate(dict.fromkeys(MARKS, "\ufffd"))
+    out: list[str] = []
+    index = 0
+    quote = ""
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'" and index + 1 < len(command):
+            following = command[index + 1]
+            out.append(char + MARKED.get(following, following))
+            index += 2
+            continue
+        if quote:
+            if char == quote:
+                quote = ""
+            out.append(MARKED.get(char, char))
+        else:
+            if char in "'\"":
+                quote = char
+            out.append(char)
+        index += 1
     return "".join(out)
 
 
+def unmark(token: str) -> str:
+    return token.translate(MARKS)
+
+
+def unmark_word(token: str) -> str:
+    """A word as Bash would pass it, unless it would then be taken for syntax.
+
+    A word made only of quoted punctuation keeps its marks, and so does a
+    quoted `#` that starts a word.
+    """
+    plain = unmark(token)
+    if plain and set(plain) <= set(PUNCTUATION):
+        return token
+    if token[:1] == MARKED["#"]:
+        return token[0] + plain[1:]
+    return plain
+
+
 def tokenize(command: str) -> list[str]:
+    """Split a line that `read_shell` returned into words and punctuation."""
     lexer = shlex.shlex(
-        expand_dollar_quotes(normalize_line_continuations(command)),
+        mark_quoted_punctuation(command),
         posix=True,
-        punctuation_chars=";&|<>()\n",
+        punctuation_chars=PUNCTUATION,
     )
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
@@ -278,7 +407,7 @@ def tokenize(command: str) -> list[str]:
     # at a `#` inside one. Keep everything: text after a real comment is then
     # checked too, which can only make the guard stricter.
     lexer.commenters = ""
-    return list(lexer)
+    return [unmark_word(token) for token in lexer]
 
 
 def pipelines(tokens: list[str], level: int = 0) -> list[list[list[str]]]:
@@ -293,10 +422,10 @@ def pipelines(tokens: list[str], level: int = 0) -> list[list[list[str]]]:
     current: list[str] = []
     after_pipe = False
     in_comment = False
-    # Runs of parentheses come as one token; take them one at a time.
+    # shlex returns a run such as `);` or `)\n` as one token: split it into operators.
     flat: list[str] = []
     for token in tokens:
-        flat.extend(token if token and set(token) <= set("()") else [token])
+        flat.extend(OPERATOR.findall(token) if token and set(token) <= set(PUNCTUATION) else [token])
     skip_until = 0
     for position, token in enumerate(flat):
         if position < skip_until:
@@ -332,6 +461,9 @@ def pipelines(tokens: list[str], level: int = 0) -> list[list[list[str]]]:
                     end += 1
                 inner = flat[position + 1 : end - 1 if depth == 0 else end]
                 skip_until = end
+                if current and current[-1] in {"<", ">"}:
+                    # `<(cmd)` is one argument, not a redirection of the next word.
+                    current[-1] = "/dev/fd"
                 if not inner and current[-1].endswith("$"):
                     # `$()` expands to nothing and the stage carries on. A
                     # bare `$` is dropped so it is not taken for the command.
@@ -431,7 +563,7 @@ def unwrap(tokens: list[str]) -> list[list[str]]:
         if name == "env":
             env_seen = True
         # `-S` is the split-string option of env only; sudo has its own `-S`.
-        elif env_seen and (token in {"-S", "--split-string"} or token.startswith(("-S", "--split-string="))):
+        elif env_seen and is_env_split(token):
             split_string = env_split_string(rest[offset:])
             if split_string is not None:
                 found.extend(unwrap(split_string))
@@ -451,19 +583,25 @@ def quoted_commands(tokens: list[str]) -> list[str]:
     return []
 
 
+# `-S` may follow other flags, as in `env -iS '...'`. -u, -C, -P and -a take a
+# value of their own, so an `S` after one of those is not the option.
+ENV_SPLIT_SHORT = re.compile(r"-[^-uCPaS]*S(.*)", re.DOTALL)
+
+
+def is_env_split(arg: str) -> bool:
+    return bool(ENV_SPLIT_SHORT.fullmatch(arg)) or long_option(arg, "--split-string", "--s")
+
+
 def env_split_string(args: list[str]) -> list[str] | None:
     """The command line that `env -S '...'` runs."""
     for index, arg in enumerate(args):
-        value = None
-        used = 1
-        if arg in {"-S", "--split-string"} and index + 1 < len(args):
-            value = args[index + 1]
-            used = 2
-        elif arg.startswith("--split-string="):
-            value = arg.split("=", 1)[1]
-        elif arg.startswith("-S") and len(arg) > 2:
-            value = arg[2:]
-        if value is not None:
+        if is_env_split(arg):
+            short = ENV_SPLIT_SHORT.fullmatch(arg)
+            value = short.group(1) if short else arg.partition("=")[2]
+            used = 1
+            if not value and index + 1 < len(args):
+                value = args[index + 1]
+                used = 2
             return tokenize(value) + args[index + used :]
         if not arg.startswith("-") and not ASSIGNMENT.match(arg):
             return None
@@ -646,11 +784,18 @@ def check_git_reading(stmt: str, global_options: list[str], subcommand: str | No
     return None
 
 
+GLOB_GROUP = re.compile(r"\[[^\]/]+\]|\{[^{}/]*\}")
+
+
 def is_root_target(target: str) -> bool:
+    """True for `/` and for a path from it that names nothing, such as `/?*` or `/[a-z]*`."""
     if not target.startswith("/"):
         return False
-    normalized = posixpath.normpath(target).lstrip("/")
-    return normalized == "" or set(normalized) <= set("*.")
+    rest = posixpath.normpath(target)
+    count = 1
+    while count:
+        rest, count = GLOB_GROUP.subn("", rest)
+    return set(rest) <= set("/*?.")
 
 
 def check_rm(tokens: list[str]) -> Decision | None:
@@ -679,7 +824,8 @@ def check_rm(tokens: list[str]) -> Decision | None:
 def nested_command(name: str, tokens: list[str]) -> str | None:
     """The command string of `sh -c '...'` or `eval ...`."""
     if name == "eval":
-        return " ".join(tokens[1:]) or None
+        # eval reads its joined arguments again, so `eval a ';' b` runs both.
+        return unmark(" ".join(tokens[1:])) or None
     if name not in SHELLS:
         return None
     for index, arg in enumerate(tokens[1:], start=1):
@@ -708,7 +854,7 @@ def check_command(command: str, depth: int = 0) -> Decision | None:
     """Inspect a command line. Raises ValueError when it cannot be tokenized."""
     if depth > MAX_DEPTH:
         return TOO_DEEP
-    command = expand_dollar_quotes(normalize_line_continuations(command))
+    command, bodies = read_shell(unmark(command))
     pipe_to_shell: Decision = (
         "deny",
         f"Blocked pipe-to-shell download: {command}",
@@ -717,6 +863,10 @@ def check_command(command: str, depth: int = 0) -> Decision | None:
     if SUBSTITUTED_DOWNLOAD.search(command):
         return pipe_to_shell
     decisions: list[Decision] = []
+    for body in bodies:
+        found = check_inner(body, depth + 1)
+        if found:
+            decisions.append(found)
     tokens = tokenize(command)
     if any(GIT_CONFIG_ENV.match(token) for token in tokens):
         decisions.append(
@@ -771,6 +921,9 @@ def check_command(command: str, depth: int = 0) -> Decision | None:
                     found = check_inner(nested, depth + 1)
                 if found:
                     decisions.append(found)
+            # `echo "$(curl url)"` prints the download for the next stage.
+            if QUOTED_DOWNLOAD.search(" ".join(plain)):
+                downloading = True
     return worst(decisions)
 
 

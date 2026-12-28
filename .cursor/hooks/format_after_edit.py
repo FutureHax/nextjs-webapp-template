@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -37,15 +36,13 @@ SKIP_PARTS = {
 
 
 def prettier_cmd(file_path: Path) -> list[str] | None:
-    for parent in [file_path.parent, *file_path.parents]:
+    """The project's own Prettier: never a global one, nor one above the project root."""
+    for parent in file_path.absolute().parents:
         local = parent / "node_modules" / ".bin" / "prettier"
         if local.is_file():
             return [str(local), "--write", str(file_path)]
-        if parent == parent.parent:
+        if (parent / ".git").exists():
             break
-    binary = shutil.which("prettier")
-    if binary:
-        return [binary, "--write", str(file_path)]
     return None
 
 
