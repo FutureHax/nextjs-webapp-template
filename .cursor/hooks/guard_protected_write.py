@@ -7,7 +7,6 @@ from pathlib import Path
 
 from hooklib import (
     allow,
-    ask,
     deny,
     first_path,
     patch_paths,
@@ -133,9 +132,10 @@ def main() -> int:
     if is_patch_tool(name):
         targets.extend(patch_paths(payload))
         if not targets:
-            return ask(
-                "Patch target could not be determined",
-                "A preToolUse hook could not find which files this patch writes. Wait for approval.",
+            # `ask` is not reliably enforced for preToolUse, so refuse.
+            return deny(
+                "Blocked a patch whose target could not be determined",
+                "A preToolUse hook could not find which files this patch writes. Use an edit tool that names the file.",
             )
     for target in targets:
         for path in path_variants(target, payload):
