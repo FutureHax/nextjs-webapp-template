@@ -13,10 +13,10 @@ const navLinks = [
   { href: "/contact", label: "Contact" },
 ];
 
-const legalLinks = [
+const supportLinks = [
   { href: "/about", label: "About" },
-  { href: "/legal", label: "Legal" },
   { href: "/contact", label: "Contact" },
+  { href: "/legal", label: "Legal" },
   { href: "/status", label: "Status" },
 ];
 
@@ -48,15 +48,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             ],
           },
           {
-            title: "Company",
-            links: legalLinks,
+            title: "Support",
+            links: supportLinks,
           },
           {
             title: "FutureHax",
             links: [
               { href: FUTUREHAX_LINKS.FUTUREHAX, label: "Website" },
               { href: FUTUREHAX_LINKS.CATALOG, label: "Catalog" },
-              { href: FUTUREHAX_LINKS.PROJECTS, label: "Projects" },
+              { href: "https://jolly-rogenerator.app", label: "Jolly Rogenerator" },
+              { href: "https://maps.futurehax.com", label: "Battle maps" },
             ],
           },
           {
@@ -64,6 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             links: [
               { href: FUTUREHAX_LINKS.DISCORD, label: "Discord" },
               { href: FUTUREHAX_LINKS.PATREON, label: "Patreon" },
+              { href: "https://futurehax.itch.io", label: "itch.io" },
             ],
           },
         ]}
