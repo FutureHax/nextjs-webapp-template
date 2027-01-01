@@ -35,7 +35,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
+          # Self-hosted runners keep this cache on disk. Copying it to GitHub takes
+          # minutes and saves nothing.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          # Keeps setup-node from turning the cache back on by itself.
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Install dependencies
         run: npm ci
